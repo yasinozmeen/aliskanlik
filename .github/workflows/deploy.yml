@@ -21,10 +21,14 @@ jobs:
 
       - name: Restart container
         run: |
+          # Klasör yoksa Docker root'a ait boş klasör açar ve anahtarlar okunamaz.
+          test "$(tr -d '[:space:]' < /home/yasin/.aliskanlik-gizli/telegram-webhook | wc -c)" -ge 32
           sudo docker rm -f aliskanlik || true
           sudo docker run -d --name aliskanlik --restart unless-stopped \
             -p 127.0.0.1:3005:3000 \
             -v /home/yasin/aliskanlik-data:/data \
+            -v /home/yasin/.aliskanlik-gizli:/secrets:ro \
+            -e SECRETS_DIR=/secrets \
             -e APP_PASSWORD="${{ secrets.APP_PASSWORD }}" \
             -e AUTH_SECRET="${{ secrets.AUTH_SECRET }}" \
             -e GOOGLE_CLIENT_ID="${{ secrets.GOOGLE_CLIENT_ID }}" \

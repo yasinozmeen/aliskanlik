@@ -6,6 +6,7 @@ import { bumpTaskCount } from "@/lib/logic";
 import { DUA_TEXT, isTelkinDua } from "@/lib/dua";
 import { buildTasksMessage, TASK_CB_PREFIX, TASKS_LIST_CB } from "@/lib/telegram-tasks";
 import { runNotify } from "@/lib/notify";
+import { secretMatches } from "@/lib/secret-file";
 
 export const dynamic = "force-dynamic";
 
@@ -117,9 +118,29 @@ const seenUpdates = new Set<number>();
 // Şu an Google'da kapatılmakta olan görevler (çift tık → çift sayaç engeli)
 const completingTasks = new Set<string>();
 
+/* Mesajı yazan / düğmeye basan kişi sahip mi? Sohbet de kişi de eşleşmeli:
+   grup sohbetinde (negatif kimlik) kişi kimliği sohbetinkinden farklıdır,
+   bu uygulama yalnız sahibin özel sohbetini kabul eder. */
+function isFromOwner(chat: any, from: any): boolean {
+  const owner = process.env.TELEGRAM_CHAT_ID;
+  return !!owner && String(chat?.id) === owner && String(from?.id) === owner;
+}
+
 export async function POST(req: Request) {
+  // Bu adres internete açık; yalnız santralin (ya da Telegram webhook'unun)
+  // bildiği gizli başlığı taşıyan istek işlenir. Gövde bundan önce okunmaz.
+  if (!secretMatches("telegram-webhook", req.headers.get("x-telegram-bot-api-secret-token"))) {
+    return NextResponse.json({ ok: false }, { status: 401 });
+  }
+
   try {
     const body = await req.json();
+
+    // Gövdedeki HER parça sahibe ait olmalı; biri yabancıysa istek tümden yok sayılır.
+    const { message, callback_query: cq } = body;
+    if (!message && !cq) return NextResponse.json({ ok: true });
+    if (message && !isFromOwner(message.chat, message.from)) return NextResponse.json({ ok: true });
+    if (cq && !isFromOwner(cq.message?.chat, cq.from)) return NextResponse.json({ ok: true });
 
     if (typeof body.update_id === "number") {
       if (seenUpdates.has(body.update_id)) return NextResponse.json({ ok: true });
