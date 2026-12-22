@@ -61,6 +61,10 @@ export type HabitState = {
   nextDue: string | null;
   doneToday: boolean;
   doneTime: string | null;
+  /** Bugün bilerek atlandı (yapılmış sayılmaz, hatırlatma gitmez). */
+  skippedToday: boolean;
+  minutes: number | null;
+  note: string | null;
   streak: number;
   record: number;
   monthPct: number;
@@ -224,6 +228,7 @@ export function getState(): AppState {
   const habits = getHabits(true);
 
   const monthStart = today.slice(0, 8) + "01";
+  const todayDetails = new Map(getDayDetails(today, today).map((r) => [r.habit_id, r]));
 
   const habitStates: HabitState[] = habits.map((h) => {
     const rows = d
@@ -302,6 +307,9 @@ export function getState(): AppState {
       nextDue: nextDueDate(schedule, today, lastDone, createdAnchor),
       doneToday,
       doneTime: todayRow ? todayRow.time : null,
+      skippedToday: !doneToday && todayDetails.get(h.id)?.skipped === 1,
+      minutes: todayDetails.get(h.id)?.minutes ?? null,
+      note: todayDetails.get(h.id)?.note ?? null,
       streak,
       record,
       monthPct,
@@ -346,19 +354,7 @@ export function getState(): AppState {
 
 /** Bugünü işaretle/geri al. İşaretlenirse o anki saat kaydedilir. */
 export function toggleHabit(habitId: number, on: boolean): void {
-  const d = db();
-  const today = todayISO();
-  if (on) {
-    d.prepare(
-      `INSERT INTO logs (habit_id, date, time) VALUES (?, ?, ?)
-       ON CONFLICT(habit_id, date) DO UPDATE SET time = excluded.time`
-    ).run(habitId, today, nowHM());
-  } else {
-    const tx = d.transaction(() => {
-      d.prepare("DELETE FROM logs WHERE habit_id = ? AND date = ?").run(habitId, today);
-    });
-    tx();
-  }
+  toggleHabitOnDate(habitId, todayISO(), on, nowHM());
 }
 
 export function addHabit(name: string): void {
@@ -464,17 +460,77 @@ export function toggleHabitOnDate(habitId: number, date: string, on: boolean, ti
   // Çöp tarih plan hesabını bozar (sıralı kayıt varsayımı çöker), bu yüzden
   // veritabanına hiç girmesin.
   if (!isValidISODate(date)) throw new InputError("Geçersiz tarih.");
-  if (on) {
-    d.prepare(
-      `INSERT INTO logs (habit_id, date, time) VALUES (?, ?, ?)
-       ON CONFLICT(habit_id, date) DO UPDATE SET time = excluded.time`
-    ).run(habitId, date, time);
-  } else {
-    const tx = d.transaction(() => {
+  const tx = d.transaction(() => {
+    if (on) {
+      d.prepare(
+        `INSERT INTO logs (habit_id, date, time) VALUES (?, ?, ?)
+         ON CONFLICT(habit_id, date) DO UPDATE SET time = excluded.time`
+      ).run(habitId, date, time);
+      clearSkipped(habitId, date);
+    } else {
       d.prepare("DELETE FROM logs WHERE habit_id = ? AND date = ?").run(habitId, date);
-    });
-    tx();
-  }
+    }
+  });
+  tx();
+}
+
+/* ————————————————— Günün ek bilgisi (atlandı · dakika · not) ————————————————— */
+
+export type DayDetail = {
+  habit_id: number;
+  date: string;
+  skipped: number;
+  minutes: number | null;
+  note: string | null;
+};
+
+/** [from, to] aralığındaki ek bilgi satırları. */
+export function getDayDetails(from: string, to: string): DayDetail[] {
+  return db()
+    .prepare(
+      `SELECT habit_id, date, skipped, minutes, note FROM day_details
+       WHERE date >= ? AND date <= ?`
+    )
+    .all(from, to) as DayDetail[];
+}
+
+function doneTimeOn(habitId: number, date: string): string | null {
+  const row = db()
+    .prepare("SELECT time FROM logs WHERE habit_id = ? AND date = ?")
+    .get(habitId, date) as { time: string } | undefined;
+  return row?.time ?? null;
+}
+
+/** Atlandı işaretini kaldırır; dakika ve not durur. Bir şey değiştiyse true. */
+function clearSkipped(habitId: number, date: string): boolean {
+  return (
+    db()
+      .prepare(
+        `UPDATE day_details SET skipped = 0, updated_at = datetime('now')
+         WHERE habit_id = ? AND date = ? AND skipped = 1`
+      )
+      .run(habitId, date).changes > 0
+  );
+}
+
+/** Günü atlandı yapar. Yapılmış gün atlanamaz. Bir şey değiştiyse true. */
+export function skipHabitOnDate(habitId: number, date: string): boolean {
+  const d = db();
+  if (!isValidISODate(date)) throw new InputError("Geçersiz tarih.");
+  return d.transaction(() => {
+    if (doneTimeOn(habitId, date) !== null) {
+      throw new InputError("Bu gün yapıldı olarak işaretli; önce geri al.");
+    }
+    return (
+      d
+        .prepare(
+          `INSERT INTO day_details (habit_id, date, skipped) VALUES (?, ?, 1)
+           ON CONFLICT(habit_id, date) DO UPDATE SET skipped = 1, updated_at = datetime('now')
+           WHERE skipped = 0`
+        )
+        .run(habitId, date).changes > 0
+    );
+  })();
 }
 
 /** Son `days` günün alışkanlık matrisi (bugünden geriye), düzenleme sayfası için. */

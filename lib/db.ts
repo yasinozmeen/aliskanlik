@@ -42,6 +42,19 @@ function migrate(d: Database.Database) {
     CREATE INDEX IF NOT EXISTS idx_logs_habit_date ON logs (habit_id, date);
     CREATE INDEX IF NOT EXISTS idx_logs_date ON logs (date);
 
+    -- Günün ek bilgisi: atlandı işareti, süre ve not. Yapılma kaydı logs'ta kalır;
+    -- atlanan gün yapılmış sayılmaz, seri için sıradan boş gündür.
+    CREATE TABLE IF NOT EXISTS day_details (
+      habit_id   INTEGER NOT NULL,
+      date       TEXT NOT NULL,          -- YYYY-MM-DD
+      skipped    INTEGER NOT NULL DEFAULT 0 CHECK (skipped IN (0, 1)),
+      minutes    INTEGER,
+      note       TEXT,
+      updated_at TEXT NOT NULL DEFAULT (datetime('now')),
+      PRIMARY KEY (habit_id, date),
+      FOREIGN KEY (habit_id) REFERENCES habits(id) ON DELETE CASCADE
+    );
+
     -- Genel görev sayacı (Sheets 'Gorevler' karşılığı): dashboard'dan kapatılan
     -- Google Tasks görevlerinin günlük adedi. Seri hesabı bundan.
     CREATE TABLE IF NOT EXISTS task_counts (

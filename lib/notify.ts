@@ -104,7 +104,8 @@ export async function runNotify(force = false): Promise<NotifyResult> {
     }
   }
 
-  const incompleteState = state.habits.filter((h) => h.dueToday && !h.doneToday);
+  // Bugün atlanan alışkanlık hiçbir hatırlatmada yer almaz (force dahil).
+  const incompleteState = state.habits.filter((h) => h.dueToday && !h.doneToday && !h.skippedToday);
   if (incompleteState.length === 0) {
     return { ok: true, sent: tasksListSent, tasksListSent, reason: "Bütün görevler tamam." };
   }
