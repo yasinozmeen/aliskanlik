@@ -58,6 +58,7 @@ openssl rand -hex 32
 | `APP_PASSWORD` | Üretimde | Uygulamanın tek kullanıcı giriş şifresi |
 | `AUTH_SECRET` | Üretimde | Oturum çerezini imzalayan gizli anahtar |
 | `DATA_DIR` | Hayır | SQLite klasörü; varsayılan `./data` |
+| `SECRETS_DIR` | Hayır | Anahtar dosyalarının klasörü (`mcp-anahtar`, `telegram-webhook`); yoksa bu uçlar kapalıdır |
 | `GOOGLE_CLIENT_ID` | Hayır | Google Tasks OAuth istemci kimliği |
 | `GOOGLE_CLIENT_SECRET` | Hayır | Google Tasks OAuth istemci sırrı |
 | `GOOGLE_REFRESH_TOKEN` | Hayır | Google Tasks yenileme anahtarı |
@@ -65,6 +66,25 @@ openssl rand -hex 32
 
 Google değişkenleri boş bırakılırsa alışkanlık takibi çalışmaya devam eder ve görev bölümü
 bağlantının kurulmadığını açıkça gösterir.
+
+## Seri kuralı
+
+Seri, zincirdeki **yapılmış planlı gün** sayısıdır. Arka arkaya en çok 2 planlı gün boş geçerse
+seri korunur (boş günler sayıya eklenmez), 3. planlı gün de yapılmazsa sıfırlanır. Bugün henüz
+yapılmadıysa boş sayılmaz. "Atlandı" işareti seri için sıradan boş gündür; yalnız o günün
+hatırlatmasını kapatır.
+
+## MCP ucu
+
+`POST /api/mcp`, Claude gibi MCP istemcilerinin alışkanlıkları okuması ve işaretlemesi içindir
+(Streamable HTTP, durumsuz). Yedi araç vardır: `bugunu_oku`, `gecmisi_oku`, `yapildi_isaretle`,
+`geri_al`, `atlandi_isaretle`, `dakika_not_yaz`, `aliskanlik_ekle_degistir`. Silme aracı yoktur;
+kayıtlar yalnız bugün ve son 7 gün için yazılabilir.
+
+- Giriş yalnız `Authorization: Bearer <anahtar>` başlığıyladır. Anahtar, `SECRETS_DIR` klasöründeki
+  `mcp-anahtar` dosyasında durur (en az 32 karakter; `openssl rand -hex 32`). Dosya her istekte
+  okunur: değişince hemen geçerli olur, yoksa uç herkese kapalıdır.
+- Sınırlar: doğru anahtarla dakikada 60 istek, IP başına dakikada 20 başarısız deneme, 64 KB gövde.
 
 ## Docker ile çalıştırma
 

@@ -357,15 +357,17 @@ export function toggleHabit(habitId: number, on: boolean): void {
   toggleHabitOnDate(habitId, todayISO(), on, nowHM());
 }
 
-export function addHabit(name: string): void {
+/** Yeni alışkanlık ekler, kimliğini döner. */
+export function addHabit(name: string): number {
   const d = db();
   const max = (d.prepare("SELECT MAX(sort_order) AS m FROM habits").get() as { m: number | null }).m ?? -1;
   // Yeni alışkanlık saatte bir bildirimle başlar: 'standard' (yalnız 21:00)
   // varsayılanı, akşama kadar Telegram'dan hiç hatırlatma gelmemesine yol açıyordu.
   // İlk saat başında diğer periyodik bildirimlerle aynı mesaja katılır.
-  d.prepare(
+  const info = d.prepare(
     "INSERT INTO habits (name, active, sort_order, notify_mode, notify_interval) VALUES (?, 1, ?, 'periodic', 1)"
   ).run(name.trim(), max + 1);
+  return Number(info.lastInsertRowid);
 }
 
 export function setHabitActive(habitId: number, active: boolean): void {
@@ -533,11 +535,62 @@ export function skipHabitOnDate(habitId: number, date: string): boolean {
   })();
 }
 
-/** Son `days` günün alışkanlık matrisi (bugünden geriye), düzenleme sayfası için. */
-export function getHistory(days = 90): HistoryState {
+/**
+ * Yapıldı yazar ama var olan kaydın ÜZERİNE YAZMAZ (site ve Telegram'daki
+ * düğmeler saati günceller; tekrar edebilen istemciler bunu kullanır).
+ * Kayıt eklendiyse true.
+ */
+export function markHabitDone(habitId: number, date: string, time?: string): boolean {
+  return db().transaction(() => {
+    if (doneTimeOn(habitId, date) !== null) return false;
+    toggleHabitOnDate(habitId, date, true, time);
+    return true;
+  })();
+}
+
+/** O günün yapıldı/atlandı işaretini kaldırır; dakika ve not durur. */
+export function clearHabitDay(habitId: number, date: string): boolean {
+  return db().transaction(() => {
+    const wasDone = doneTimeOn(habitId, date) !== null;
+    if (wasDone) toggleHabitOnDate(habitId, date, false);
+    return clearSkipped(habitId, date) || wasDone;
+  })();
+}
+
+/** Verilen alanları yazar, verilmeyeni korur. Bir şey değiştiyse true. */
+export function setDayDetails(
+  habitId: number,
+  date: string,
+  input: { minutes?: number; note?: string }
+): boolean {
+  if (!isValidISODate(date)) throw new InputError("Geçersiz tarih.");
+  return (
+    db()
+      .prepare(
+        `INSERT INTO day_details (habit_id, date, minutes, note)
+         VALUES (@habitId, @date, @minutes, @note)
+         ON CONFLICT(habit_id, date) DO UPDATE SET
+           minutes = COALESCE(excluded.minutes, minutes),
+           note = COALESCE(excluded.note, note),
+           updated_at = datetime('now')
+         WHERE COALESCE(excluded.minutes, minutes) IS NOT minutes
+            OR COALESCE(excluded.note, note) IS NOT note`
+      )
+      .run({ habitId, date, minutes: input.minutes ?? null, note: input.note ?? null }).changes > 0
+  );
+}
+
+/**
+ * Son `days` günün alışkanlık matrisi (bugünden geriye), düzenleme sayfası için.
+ * `habitId` verilirse yalnız o alışkanlık gelir (pasif olsa da).
+ */
+export function getHistory(days = 90, habitId?: number): HistoryState {
   const d = db();
   const today = todayISO();
-  const habits = getHabits(true);
+  const habits =
+    habitId === undefined
+      ? getHabits(true)
+      : getHabits(false).filter((h) => h.id === habitId);
   const start = addDays(today, -(days - 1));
   const rows = d
     .prepare("SELECT habit_id, date, time FROM logs WHERE date >= ? AND date <= ?")
