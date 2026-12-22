@@ -81,8 +81,9 @@ işaretlemesi içindir (Streamable HTTP, durumsuz). On araç vardır:
 
 - Alışkanlıklar: `bugunu_oku`, `gecmisi_oku`, `yapildi_isaretle`, `geri_al`, `atlandi_isaretle`,
   `dakika_not_yaz`, `aliskanlik_ekle_degistir`. Kayıtlar yalnız bugün ve son 7 gün için yazılabilir.
-- Görevler: `gorevleri_oku`, `gorev_olustur`, `gorev_degistir`. Bu uçta açıklama boşaltma,
-  tamamlananı geri açma ve tarih değiştirme yoktur.
+- Görevler: `gorevleri_oku`, `gorev_olustur`, `gorev_degistir`. Son tarih `due` alanıyla
+  (YYYY-MM-DD) verilir ve değiştirilir. Bu uçta açıklama boşaltma, tarihi kaldırma ve
+  tamamlananı geri açma yoktur.
 
 Silme aracı yoktur.
 

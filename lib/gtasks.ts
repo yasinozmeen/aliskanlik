@@ -152,8 +152,21 @@ export async function getTask(list: string, taskId: string): Promise<RawTask | n
   }
 }
 
-export function createTask(title: string, notes?: string, list = TASKLIST): Promise<RawTask> {
-  return api<RawTask>("task insert", tasksPath(list), "POST", notes ? { title, notes } : { title });
+/** Google son tarihi RFC 3339 ister ama yalnız günü saklar; saat API'den yazılamaz. */
+const dueOf = (day?: string) => day && `${day}T00:00:00.000Z`;
+
+// due: YYYY-MM-DD; verilmezse gövdeye hiç girmez.
+export function createTask(
+  title: string,
+  notes?: string,
+  list = TASKLIST,
+  due?: string
+): Promise<RawTask> {
+  return api<RawTask>("task insert", tasksPath(list), "POST", {
+    title,
+    notes: notes || undefined,
+    due: dueOf(due),
+  });
 }
 
 // Verilmeyen alana dokunulmaz; notes "" verilirse açıklama silinir.
@@ -161,10 +174,15 @@ export function updateTask(
   taskId: string,
   title: string | undefined,
   notes?: string,
-  list = TASKLIST
+  list = TASKLIST,
+  due?: string
 ): Promise<RawTask> {
   // JSON.stringify undefined alanları gövdeye koymaz.
-  return api<RawTask>("task update", tasksPath(list, taskId), "PATCH", { title, notes });
+  return api<RawTask>("task update", tasksPath(list, taskId), "PATCH", {
+    title,
+    notes,
+    due: dueOf(due),
+  });
 }
 
 export function completeTask(taskId: string, list = TASKLIST): Promise<RawTask> {

@@ -424,6 +424,10 @@ const taskNotes = z
   .min(1)
   .max(8192)
   .describe("1 ile 8192 karakter arası açıklama; bu uçta silme yok, boş gönderilemez");
+const taskDue = z
+  .string()
+  .refine(isValidISODate)
+  .describe("son tarih, YYYY-MM-DD; yalnız gün tutulur, saat verilemez");
 
 function requireGoogle(): void {
   if (!gtasksConfigured()) throw new InputError("Google Tasks bağlı değil.");
@@ -507,6 +511,7 @@ function inOrder<T>(job: () => Promise<T>): Promise<T> {
 function addTask(args: {
   title: string;
   notes?: string;
+  due?: string;
   list_id?: string;
 }): Promise<z.infer<typeof createdTaskOutput>> {
   return inOrder(async () => {
@@ -516,11 +521,13 @@ function addTask(args: {
       (t) =>
         t.status !== "completed" &&
         (t.title ?? "").trim() === args.title &&
-        (t.notes ?? "").trim() === (args.notes ?? "")
+        (t.notes ?? "").trim() === (args.notes ?? "") &&
+        // Tarih verildiyse o da aynı olmalı: başka güne aynı adla görev açılabilir.
+        (args.due === undefined || t.due?.slice(0, 10) === args.due)
     );
     if (same) return { changed: false, created: false, task: taskOf(same, list) };
     // Sayaç artmaz: ekleme tamamlanma değildir (site ve Telegram ile aynı kural).
-    const task = await createTask(args.title, args.notes, list.id);
+    const task = await createTask(args.title, args.notes, list.id, args.due);
     return { changed: true, created: true, task: taskOf(task, list) };
   });
 }
@@ -530,9 +537,10 @@ function changeTask(args: {
   list_id?: string;
   title?: string;
   notes?: string;
+  due?: string;
   completed?: true;
 }): Promise<z.infer<typeof changedTaskOutput>> {
-  if ([args.title, args.notes, args.completed].every((v) => v === undefined)) {
+  if ([args.title, args.notes, args.due, args.completed].every((v) => v === undefined)) {
     throw new InputError("Değiştirilecek en az bir alan ver.");
   }
   return inOrder(async () => {
@@ -546,17 +554,19 @@ function changeTask(args: {
       value !== undefined && value !== (current ?? "").trim() ? value : undefined;
     const title = differs(args.title, task.title);
     const notes = differs(args.notes, task.notes);
+    const due = differs(args.due, task.due?.slice(0, 10));
     const complete = args.completed === true && task.status !== "completed";
 
-    if (title !== undefined || notes !== undefined) {
-      task = { ...task, ...(await updateTask(task.id, title, notes, list.id)) };
+    const edit = [title, notes, due].some((v) => v !== undefined);
+    if (edit) {
+      task = { ...task, ...(await updateTask(task.id, title, notes, list.id, due)) };
     }
     if (complete) {
       task = { ...task, ...(await completeTask(task.id, list.id)) };
       bumpTaskCount();
     }
     return {
-      changed: title !== undefined || notes !== undefined || complete,
+      changed: edit || complete,
       task: taskOf(task, list),
     };
   });
@@ -717,10 +727,11 @@ const TOOLS = new Map<string, ToolDef>([
     "gorev_olustur",
     tool({
       title: "Görev oluştur",
-      description: `Google Tasks'a görev ekler; list_id verilmezse uygulamanın listesine. Aynı listede başlığı ve açıklaması aynı açık görev varsa yenisini açmadan onu döner. ${USER_DATA}`,
+      description: `Google Tasks'a görev ekler, istenirse son tarihle; list_id verilmezse uygulamanın listesine. Aynı listede başlığı ve açıklaması (tarih verildiyse tarihi de) aynı açık görev varsa yenisini açmadan onu döner. ${USER_DATA}`,
       input: z.strictObject({
         title: taskTitle,
         notes: taskNotes.optional(),
+        due: taskDue.optional(),
         list_id: listId.optional(),
       }),
       output: createdTaskOutput,
@@ -731,12 +742,13 @@ const TOOLS = new Map<string, ToolDef>([
     "gorev_degistir",
     tool({
       title: "Görevi değiştir",
-      description: `Bir görevin başlığını ya da açıklamasını değiştirir ve/veya tamamlar; list_id verilmezse uygulamanın listesinde arar. Bu uçta açıklama boşaltma, tamamlananı geri açma, tarih değiştirme ve silme yoktur. ${USER_DATA}`,
+      description: `Bir görevin başlığını, açıklamasını ya da son tarihini değiştirir ve/veya tamamlar; list_id verilmezse uygulamanın listesinde arar. Verilmeyen alan aynı kalır. Bu uçta açıklama boşaltma, tarihi kaldırma, tamamlananı geri açma ve silme yoktur. ${USER_DATA}`,
       input: z.strictObject({
         task_id: taskId,
         list_id: listId.optional(),
         title: taskTitle.optional(),
         notes: taskNotes.optional(),
+        due: taskDue.optional(),
         completed: z.literal(true).optional().describe("yalnız true: görevi tamamlar"),
       }),
       output: changedTaskOutput,
