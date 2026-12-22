@@ -185,7 +185,14 @@ export function dueDatesInRange(
   return out;
 }
 
-/** Takvim tabanlı plan: ardışık "sırası gelen gün"lerin kaçı üst üste yapıldı. */
+/** Seriyi bozmadan arka arkaya boş geçilebilecek en çok planlı gün. */
+export const MAX_MISSED = 2;
+
+/**
+ * Takvim tabanlı plan: zincirdeki yapılmış planlı gün sayısı. Arka arkaya en çok
+ * MAX_MISSED planlı gün boş geçebilir; boş günler sayıya eklenmez. Bugün henüz
+ * yapılmadıysa boş sayılmaz (gün bitmedi).
+ */
 export function occurrenceStreaks(
   occurrences: string[],
   done: Set<string>,
@@ -193,25 +200,18 @@ export function occurrenceStreaks(
 ): { streak: number; record: number } {
   let record = 0;
   let run = 0;
+  let missed = 0;
   for (const d of occurrences) {
     if (done.has(d)) {
       run++;
+      missed = 0;
       if (run > record) record = run;
-    } else {
-      run = 0;
+    } else if (d < today) {
+      missed++;
+      if (missed > MAX_MISSED) run = 0;
     }
   }
-
-  // Bugünün sırası geldi ama henüz yapılmadıysa seriyi kırmaz (gün bitmedi).
-  let i = occurrences.length - 1;
-  if (i >= 0 && occurrences[i] === today && !done.has(today)) i--;
-
-  let streak = 0;
-  while (i >= 0 && done.has(occurrences[i])) {
-    streak++;
-    i--;
-  }
-  return { streak, record };
+  return { streak: run, record };
 }
 
 /**
@@ -243,38 +243,38 @@ export function countCycles(
 }
 
 /**
- * "Son yapılıştan say" modu: seri, aralarındaki boşluk `interval` günü aşmayan
- * ardışık TURLARDAN oluşur. Boşluk aşılmışsa bir tur kaçırılmış demektir.
+ * "Son yapılıştan say" modu: planlı günler son yapılıştan +N, +2N, +3N…
+ * İki tur arasında MAX_MISSED'den çok planlı gün boş geçtiyse zincir kopar.
+ * Aralık, turun ilk gününden değil SON kayıttan ölçülür: isDueOn da sıradaki
+ * günü son kayda göre belirler (tur içindeki ek işaret sırayı ileri iter).
  */
 export function gapStreaks(
   sortedLogDates: string[],
   today: string,
   interval: number
 ): { streak: number; record: number } {
-  const cycles = collapseCycles(sortedLogDates, interval);
-  if (cycles.length === 0) return { streak: 0, record: 0 };
+  // Bugünden sonraki kayıtlar takvim tabanlı planda da hesaba girmez.
+  const dates = sortedLogDates.filter((d) => d <= today);
+  if (dates.length === 0) return { streak: 0, record: 0 };
 
-  let record = 1;
-  let run = 1;
-  for (let i = 1; i < cycles.length; i++) {
-    if (daysBetween(cycles[i - 1], cycles[i]) <= interval) {
+  // a'daki kayıttan sonra, b'den KESİNLİKLE önce kalan boş planlı gün sayısı.
+  const isBroken = (a: string, b: string) =>
+    Math.ceil(daysBetween(a, b) / interval) - 1 > MAX_MISSED;
+
+  const cycleStarts = new Set(collapseCycles(dates, interval));
+  let record = 0;
+  let run = 0;
+  let previous: string | null = null;
+  for (const d of dates) {
+    if (previous !== null && isBroken(previous, d)) run = 0;
+    if (cycleStarts.has(d)) {
       run++;
       if (run > record) record = run;
-    } else {
-      run = 1;
     }
+    previous = d;
   }
 
-  const last = cycles[cycles.length - 1];
-  // Süre penceresi aşıldıysa (gecikme bir turu geçtiyse) güncel seri kırılmıştır.
-  if (daysBetween(last, today) > interval) return { streak: 0, record };
-
-  let streak = 1;
-  for (let i = cycles.length - 1; i > 0; i--) {
-    if (daysBetween(cycles[i - 1], cycles[i]) <= interval) streak++;
-    else break;
-  }
-  return { streak, record };
+  return { streak: isBroken(previous!, today) ? 0 : run, record };
 }
 
 /** Bugünden sonraki ilk "sırası gelen" gün (yoksa null). */
