@@ -91,7 +91,7 @@ export type RawTask = {
 
 export type TaskList = { id: string; title?: string };
 
-export type GTask = { id: string; title: string; notes?: string };
+export type GTask = { id: string; title: string; notes?: string; due?: string }; // due: YYYY-MM-DD
 
 export async function listOpenTasks(): Promise<GTask[]> {
   const j = await api<{ items?: RawTask[] }>(
@@ -102,7 +102,10 @@ export async function listOpenTasks(): Promise<GTask[]> {
     .filter((t) => t.status !== "completed" && t.title && t.title.trim() !== "")
     .map((t) => {
       const notes = (t.notes || "").trim();
-      return notes ? { id: t.id, title: t.title!.trim(), notes } : { id: t.id, title: t.title!.trim() };
+      const task: GTask = { id: t.id, title: t.title!.trim() };
+      if (notes) task.notes = notes;
+      if (t.due) task.due = t.due.slice(0, 10);
+      return task;
     });
 }
 

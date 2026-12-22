@@ -5,7 +5,7 @@ import Link from "next/link";
 import type { AppState, HabitState, HeatCell } from "@/lib/logic";
 import { DUA_TEXT, isTelkinDua } from "@/lib/dua";
 
-type GTask = { id: string; title: string; notes?: string };
+type GTask = { id: string; title: string; notes?: string; due?: string };
 
 /* ————————————————————————— Yardımcılar ————————————————————————— */
 
@@ -410,6 +410,68 @@ function Band({ children, action }: { children: React.ReactNode; action?: React.
 }
 
 
+/** Görevin son tarihi: "bugün" · "yarın" · "17 Ağu" (başka yılsa yılıyla). */
+function fmtDue(iso: string, today: string) {
+  if (iso === today) return "bugün";
+  if (iso.slice(0, 4) === today.slice(0, 4)) return fmtNextDue(iso, today);
+  const near = fmtNextDue(iso, today);
+  return /^\d/.test(near) ? `${near} ${iso.slice(0, 4)}` : near;
+}
+
+/** Klavyeyle yazarken yıl yarım kalabilir ("0026-05-10"); öyle bir tarih gönderilmez. */
+const dueReady = (due: string) => due === "" || /^20\d\d-/.test(due);
+
+/**
+ * Son tarih düğmesi: görünen kısım bizim, üstündeki saydam alan cihazın kendi takvimini açar.
+ * Alan boşaltılırsa (takvimdeki "Sil") onChange("") gelir; ne yapılacağına çağıran karar verir.
+ */
+function DuePicker({
+  value,
+  today,
+  empty,
+  disabled,
+  onChange,
+  className,
+}: {
+  value: string;
+  today: string;
+  empty: string;
+  disabled: boolean;
+  onChange: (due: string) => void;
+  className: string;
+}) {
+  return (
+    <span
+      className={`press label relative inline-flex items-center border-2 border-[var(--color-ink)] transition-colors has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-[var(--color-pop)] has-[:disabled]:opacity-40 ${
+        value ? "bg-[var(--color-pop-pale)]" : "bg-[var(--color-cream)]"
+      } ${className}`}
+    >
+      <span key={value} aria-hidden="true" className="dim-in whitespace-nowrap">
+        {value ? fmtDue(value, today) : empty}
+      </span>
+      <input
+        type="date"
+        min="2000-01-01"
+        max="2099-12-31"
+        value={value}
+        disabled={disabled}
+        aria-label="Son tarih"
+        onChange={(e) => onChange(e.target.value)}
+        onClick={(e) => {
+          // Telefonda dokunmak takvimi zaten açar; masaüstünde yalnız simgesi açardı.
+          if (!window.matchMedia("(pointer: fine)").matches) return;
+          try {
+            e.currentTarget.showPicker();
+          } catch {
+            // Tarayıcı desteklemiyorsa alan klavyeyle doldurulabilir.
+          }
+        }}
+        className="absolute inset-0 h-full w-full min-w-0 cursor-pointer appearance-none text-base opacity-0"
+      />
+    </span>
+  );
+}
+
 /* ————————————————————————— Ana bileşen ————————————————————————— */
 
 export default function Dashboard({ initial }: { initial: AppState }) {
@@ -428,10 +490,13 @@ export default function Dashboard({ initial }: { initial: AppState }) {
   const [editError, setEditError] = useState("");
   const [newNotes, setNewNotes] = useState("");
   const [notesOpen, setNotesOpen] = useState(false);
+  const [newDue, setNewDue] = useState("");
   const [editNotes, setEditNotes] = useState("");
   // Düzenleme açıldığında görülen açıklama. Kaydederken açıklama yalnız bundan farklıysa
   // gönderilir: tarayıcı önbelleğinden gelen eski (notsuz) kayıtla Google'daki notu silmeyelim.
   const [editNotesOrig, setEditNotesOrig] = useState("");
+  const [editDue, setEditDue] = useState("");
+  const [editDueOrig, setEditDueOrig] = useState("");
   const noteTimer = useRef<number | null>(null);
   const noteOpener = useRef<HTMLElement | null>(null);
   // Açıklama sayfası: hangi görevin notu açık + kapanış animasyonu sürüyor mu
@@ -521,13 +586,13 @@ export default function Dashboard({ initial }: { initial: AppState }) {
 
   async function addTask() {
     const title = newTitle.trim();
-    if (!title || addBusy) return;
+    if (!title || addBusy || !dueReady(newDue)) return;
     setAddBusy(true);
     try {
       const r = await fetch("/api/tasks", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ title, notes: newNotes }),
+        body: JSON.stringify({ title, notes: newNotes, due: newDue || undefined }),
       });
       const j = await r.json();
       if (j.ok) {
@@ -543,6 +608,7 @@ export default function Dashboard({ initial }: { initial: AppState }) {
   function resetAddForm() {
     setNewTitle("");
     setNewNotes("");
+    setNewDue("");
     setNotesOpen(false);
   }
 
@@ -553,6 +619,8 @@ export default function Dashboard({ initial }: { initial: AppState }) {
     setEditTitle(task.title);
     setEditNotes(task.notes || "");
     setEditNotesOrig(task.notes || "");
+    setEditDue(task.due || "");
+    setEditDueOrig(task.due || "");
     setEditError("");
   }
 
@@ -608,18 +676,19 @@ export default function Dashboard({ initial }: { initial: AppState }) {
 
   async function saveTask(taskId: string) {
     const title = editTitle.trim();
-    if (!title || editBusy) return;
+    if (!title || editBusy || !dueReady(editDue)) return;
     setEditBusy(true);
     setEditError("");
     try {
       const r = await fetch("/api/tasks", {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(
-          editNotes.trim() === editNotesOrig.trim()
-            ? { taskId, title }
-            : { taskId, title, notes: editNotes }
-        ),
+        body: JSON.stringify({
+          taskId,
+          title,
+          notes: editNotes.trim() === editNotesOrig.trim() ? undefined : editNotes,
+          due: editDue === editDueOrig ? undefined : editDue,
+        }),
       });
       const j = await r.json();
       if (!r.ok || !j.ok) {
@@ -910,7 +979,7 @@ export default function Dashboard({ initial }: { initial: AppState }) {
                 />
               </div>
             </div>
-            <div className="mt-2 flex items-center justify-between gap-2">
+            <div className="mt-2 flex items-center gap-2">
               <button
                 type="button"
                 aria-expanded={notesOpen}
@@ -931,10 +1000,29 @@ export default function Dashboard({ initial }: { initial: AppState }) {
               >
                 {notesOpen ? "− açıklama" : "+ açıklama"}
               </button>
+              <DuePicker
+                value={newDue}
+                today={state.today}
+                empty="+ tarih"
+                disabled={addBusy}
+                onChange={setNewDue}
+                className="px-2.5 py-1.5 text-[0.6rem]"
+              />
+              {newDue && (
+                <button
+                  type="button"
+                  onClick={() => setNewDue("")}
+                  disabled={addBusy}
+                  aria-label="Tarihten vazgeç"
+                  className="dim-in -my-1 -ml-2 grid h-9 w-9 place-items-center font-display text-lg font-black leading-none disabled:opacity-40 focus-visible:outline-2 focus-visible:outline-offset-[-4px] focus-visible:outline-[var(--color-pop)]"
+                >
+                  ×
+                </button>
+              )}
               <button
                 type="submit"
-                disabled={!newTitle.trim() || addBusy}
-                className="press label text-[0.6rem] bg-[var(--color-ink)] text-[var(--color-cream)] px-2.5 py-1.5 shrink-0 disabled:opacity-40"
+                disabled={!newTitle.trim() || addBusy || !dueReady(newDue)}
+                className="press label text-[0.6rem] bg-[var(--color-ink)] text-[var(--color-cream)] px-2.5 py-1.5 ml-auto shrink-0 disabled:opacity-40"
               >
                 {addBusy ? "…" : "ekle"}
               </button>
@@ -991,6 +1079,18 @@ export default function Dashboard({ initial }: { initial: AppState }) {
                     rows={1}
                     className="mt-1.5 min-h-11 w-full border-2 border-[var(--color-ink)] bg-[var(--color-cream-2)] px-2.5 py-2.5 font-body text-base outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-pop)] focus-visible:ring-offset-2 resize-none overflow-hidden"
                   />
+                  <p className="label mt-2.5 text-[0.58rem] font-bold text-[var(--color-pop-deep)]">
+                    son tarih
+                  </p>
+                  <DuePicker
+                    value={editDue}
+                    today={state.today}
+                    empty="+ tarih seç"
+                    disabled={editBusy}
+                    // Var olan tarih kaldırılamaz, yalnız değişir: boşaltılırsa eskisine döner.
+                    onChange={(due) => setEditDue(due || editDueOrig)}
+                    className="mt-1.5 min-h-11 px-3 text-[0.68rem] font-bold"
+                  />
                   <label
                     htmlFor={`task-notes-${task.id}`}
                     className="label mt-2.5 block text-[0.58rem] font-bold text-[var(--color-pop-deep)]"
@@ -1030,7 +1130,7 @@ export default function Dashboard({ initial }: { initial: AppState }) {
                     </button>
                     <button
                       type="submit"
-                      disabled={!editTitle.trim() || editBusy}
+                      disabled={!editTitle.trim() || editBusy || !dueReady(editDue)}
                       className="press min-h-11 border-2 border-[var(--color-ink)] bg-[var(--color-pop)] px-3 label text-[0.62rem] font-bold disabled:opacity-40"
                     >
                       {editBusy ? "kaydediliyor…" : "kaydet"}
@@ -1055,18 +1155,36 @@ export default function Dashboard({ initial }: { initial: AppState }) {
                   </button>
                   <div className="flex min-w-0 flex-1 flex-col items-start justify-center py-1.5 pr-2.5">
                     <TaskTitle title={task.title} />
-                    {task.notes && (
-                      <button
-                        type="button"
-                        onClick={(e) => openNote(task.id, e.currentTarget)}
-                        aria-label={`${task.title} açıklamasını aç`}
-                        className="group -mb-1 flex min-h-9 items-center focus-visible:outline-none"
+                    {(task.due || task.notes) && (
+                      <div
+                        className={`flex flex-wrap items-center gap-x-1.5 ${task.notes ? "-mb-1" : "mt-1"}`}
                       >
-                        <span className="label inline-flex items-center gap-1.5 bg-[var(--color-ink)] px-2 py-1 text-[0.58rem] font-bold text-[var(--color-cream)] transition-transform duration-100 group-active:translate-y-px group-focus-visible:outline-2 group-focus-visible:outline-offset-2 group-focus-visible:outline-[var(--color-pop)]">
-                          <span aria-hidden="true" className="h-1.5 w-1.5 bg-[var(--color-pop)]" />
-                          {noteBadge(task.notes)}
-                        </span>
-                      </button>
+                        {task.due && (
+                          <span
+                            className={`label px-1.5 py-1 text-[0.58rem] font-bold ${
+                              task.due < state.today
+                                ? "bg-[var(--color-pop-pale)]"
+                                : "bg-[var(--color-cream-2)]"
+                            }`}
+                          >
+                            {task.due < state.today ? "gecikti · " : ""}
+                            {fmtDue(task.due, state.today)}
+                          </span>
+                        )}
+                        {task.notes && (
+                          <button
+                            type="button"
+                            onClick={(e) => openNote(task.id, e.currentTarget)}
+                            aria-label={`${task.title} açıklamasını aç`}
+                            className="group flex min-h-9 items-center focus-visible:outline-none"
+                          >
+                            <span className="label inline-flex items-center gap-1.5 bg-[var(--color-ink)] px-2 py-1 text-[0.58rem] font-bold text-[var(--color-cream)] transition-transform duration-100 group-active:translate-y-px group-focus-visible:outline-2 group-focus-visible:outline-offset-2 group-focus-visible:outline-[var(--color-pop)]">
+                              <span aria-hidden="true" className="h-1.5 w-1.5 bg-[var(--color-pop)]" />
+                              {noteBadge(task.notes)}
+                            </span>
+                          </button>
+                        )}
+                      </div>
                     )}
                   </div>
                   <button
