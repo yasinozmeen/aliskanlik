@@ -6,8 +6,9 @@ import type { Habit } from "@/lib/logic";
 import { buildTasksMessage } from "@/lib/telegram-tasks";
 
 const SITE_URL = process.env.APP_URL || "https://aliskanlik.yasinozmeen.me";
-/** Google Tasks listesinin kendiliğinden gönderildiği saatler (İstanbul, :00–:14 turu). */
-const TASK_LIST_HOURS = [8, 21];
+/** Google Tasks listesinin kendiliğinden gönderildiği saatler (İstanbul, :00–:14 turu).
+    21:00 gönderimi 22 Ara 2026'da kapatıldı; açmak için listeye 21 ekle. */
+const TASK_LIST_HOURS = [8];
 
 export type NotifyResult = {
   ok: boolean;
@@ -67,7 +68,7 @@ export async function runNotify(force = false): Promise<NotifyResult> {
 
   const database = db();
 
-  // Görev listesi: sabah 08:00 ve akşam 21:00 turunda Google Tasks'taki açık görevler
+  // Görev listesi: TASK_LIST_HOURS saatlerinin turunda Google Tasks'taki açık görevler
   // doğrudan, tam liste olarak ayrı mesajla gider (eskiden akşam yalnız sayı + "Listeyi
   // göster" düğmesi vardı). Her saat günde bir kez (state'te tarih tutulur); force'ta gitmez.
   const todayKey = `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
