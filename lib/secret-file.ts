@@ -6,7 +6,7 @@ import { createHash, timingSafeEqual } from "crypto";
 import fs from "fs";
 import path from "path";
 
-export type SecretName = "telegram-webhook" | "mcp-anahtar";
+export type SecretName = "telegram-webhook" | "mcp-anahtar" | "widget-anahtar";
 
 const MIN_LENGTH = 32;
 

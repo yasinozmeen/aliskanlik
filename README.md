@@ -58,7 +58,7 @@ openssl rand -hex 32
 | `APP_PASSWORD` | Üretimde | Uygulamanın tek kullanıcı giriş şifresi |
 | `AUTH_SECRET` | Üretimde | Oturum çerezini imzalayan gizli anahtar |
 | `DATA_DIR` | Hayır | SQLite klasörü; varsayılan `./data` |
-| `SECRETS_DIR` | Hayır | Anahtar dosyalarının klasörü (`mcp-anahtar`, `telegram-webhook`); yoksa bu uçlar kapalıdır |
+| `SECRETS_DIR` | Hayır | Anahtar dosyalarının klasörü (`mcp-anahtar`, `widget-anahtar`, `telegram-webhook`); yoksa bu uçlar kapalıdır |
 | `GOOGLE_CLIENT_ID` | Hayır | Google Tasks OAuth istemci kimliği |
 | `GOOGLE_CLIENT_SECRET` | Hayır | Google Tasks OAuth istemci sırrı |
 | `GOOGLE_REFRESH_TOKEN` | Hayır | Google Tasks yenileme anahtarı |
@@ -90,6 +90,20 @@ Silme aracı yoktur.
   `mcp-anahtar` dosyasında durur (en az 32 karakter; `openssl rand -hex 32`). Dosya her istekte
   okunur: değişince hemen geçerli olur, yoksa uç herkese kapalıdır.
 - Sınırlar: doğru anahtarla dakikada 60 istek, IP başına dakikada 20 başarısız deneme, 64 KB gövde.
+
+## Widget ucu
+
+`/api/widget`, telefondaki widget gibi küçük istemciler içindir ve yalnız üç iş yapar:
+
+| İstek | İş |
+| --- | --- |
+| `GET /api/widget/today` | Bugün sırası olan alışkanlıklar: `id`, `name`, `every_day`, `done` |
+| `POST /api/widget/done/<id>` | Bugün için yapıldı işaretler |
+| `POST /api/widget/undo/<id>` | Bugünkü yapıldı işaretini geri alır |
+
+Giriş `Authorization: Bearer <anahtar>` iledir; anahtar `SECRETS_DIR` klasöründeki `widget-anahtar`
+dosyasındadır ve MCP ucununkinden ayrıdır. Aynı istek ikinci kez hiçbir şeyi değiştirmez
+(`changed: false`). Sınırlar MCP ucuyla aynıdır.
 
 ## Docker ile çalıştırma
 
