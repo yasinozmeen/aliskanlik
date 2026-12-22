@@ -76,10 +76,15 @@ hatırlatmasını kapatır.
 
 ## MCP ucu
 
-`POST /api/mcp`, Claude gibi MCP istemcilerinin alışkanlıkları okuması ve işaretlemesi içindir
-(Streamable HTTP, durumsuz). Yedi araç vardır: `bugunu_oku`, `gecmisi_oku`, `yapildi_isaretle`,
-`geri_al`, `atlandi_isaretle`, `dakika_not_yaz`, `aliskanlik_ekle_degistir`. Silme aracı yoktur;
-kayıtlar yalnız bugün ve son 7 gün için yazılabilir.
+`POST /api/mcp`, Claude gibi MCP istemcilerinin alışkanlıkları ve Google Tasks görevlerini okuyup
+işaretlemesi içindir (Streamable HTTP, durumsuz). On araç vardır:
+
+- Alışkanlıklar: `bugunu_oku`, `gecmisi_oku`, `yapildi_isaretle`, `geri_al`, `atlandi_isaretle`,
+  `dakika_not_yaz`, `aliskanlik_ekle_degistir`. Kayıtlar yalnız bugün ve son 7 gün için yazılabilir.
+- Görevler: `gorevleri_oku`, `gorev_olustur`, `gorev_degistir`. Bu uçta açıklama boşaltma,
+  tamamlananı geri açma ve tarih değiştirme yoktur.
+
+Silme aracı yoktur.
 
 - Giriş yalnız `Authorization: Bearer <anahtar>` başlığıyladır. Anahtar, `SECRETS_DIR` klasöründeki
   `mcp-anahtar` dosyasında durur (en az 32 karakter; `openssl rand -hex 32`). Dosya her istekte
